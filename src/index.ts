@@ -807,8 +807,14 @@ function handleInput(data: string): void {
   }
   if (data.includes(COPY_KEY)) {
     data = data.split(COPY_KEY).join('');
-    const text = curTerm()?.selectedText();
+    const t = curTerm();
+    const text = t?.selectedText();
     if (text) copyToClipboard(text);
+    else if (t && innerSelection) {
+      // The program inside (Claude Code) made the selection and copies it on Ctrl+C.
+      t.write('\x03');
+      innerSelection = false;
+    }
   }
   data = legacyKeys(data);
   let last = 0;
@@ -1068,6 +1074,16 @@ function handleMouse(b: number, x: number, y: number, press: boolean, raw: strin
     return;
   }
   if (t.wantsMouse && t.scroll === 0) {
+    // Remember a left-button drag or double click: the inner program now has a selection that Cmd+C can copy.
+    if (button === 0 && !wheel) {
+      if (press && !motion) {
+        const now = Date.now();
+        innerSelection = !!innerClick && now - innerClick < 400;
+        innerClick = now;
+        innerDragged = false;
+      } else if (press) innerDragged = true;
+      else if (innerDragged) innerSelection = true;
+    }
     // We track all motion for hover; forward motion only in the modes the inner app asked for.
     const mode = t.term.modes.mouseTrackingMode;
     if (motion && mode !== 'any' && (mode !== 'drag' || (b & 3) === 3)) return;
@@ -1085,6 +1101,10 @@ function handleMouse(b: number, x: number, y: number, press: boolean, raw: strin
 // ---------- lifecycle ----------
 
 let selecting = false;
+/** The inner program (mouse-tracking app) probably has a text selection. */
+let innerSelection = false;
+let innerDragged = false;
+let innerClick = 0;
 /** Multi-click detection for word (2) / line (3) selection. */
 let clickCount = 0;
 let lastClick: { at: number; row: number; col: number } | undefined;
