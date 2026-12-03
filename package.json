@@ -12,6 +12,7 @@
     "postinstall": "node scripts/fix-spawn-helper.cjs"
   },
   "dependencies": {
+    "@xterm/addon-unicode11": "0.9.0",
     "@xterm/headless": "6.0.0",
     "cli-highlight": "2.1.11",
     "node-pty": "1.1.0",

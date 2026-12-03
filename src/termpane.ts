@@ -1,5 +1,6 @@
 import pty from 'node-pty';
 import xterm from '@xterm/headless';
+import unicode11 from '@xterm/addon-unicode11';
 import type { IBufferCell } from '@xterm/headless';
 import { SHELL, shellArgs } from './platform.js';
 
@@ -98,6 +99,9 @@ export class TermPane {
     this.sessionId = opts.sessionId;
     this.pinned = opts.pinned ?? false;
     this.term = new Terminal({ cols: opts.cols, rows: opts.rows, scrollback: 5000, allowProposedApi: true });
+    // Default Unicode 6 widths count emoji (✅ ⬜ 😀) as one cell; Claude Code and the host terminal use two.
+    this.term.loadAddon(new unicode11.Unicode11Addon() as any);
+    this.term.unicode.activeVersion = '11';
 
     this.proc = pty.spawn(SHELL, shellArgs(opts.command), {
       name: 'xterm-256color',
