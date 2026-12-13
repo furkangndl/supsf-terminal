@@ -89,6 +89,7 @@ Not: uygulama, repo klasörünü `bin/supsf.js` dosyasından bulur (paketlerken 
 | ← → | panel odağı |
 | r / , | sekmeyi yeniden adlandır (Claude sekmesinde session adını değiştirir) |
 | w | workspace ekle |
+| f | ara (masaüstü uygulamasında Cmd+F, Windows'ta Ctrl+Shift+F): Enter / ↑ önceki, Shift+Enter / ↓ sonraki, Esc kapat |
 | PgUp PgDn | scrollback |
 | q | çık |
 | Ctrl+B Ctrl+B | Ctrl+B'yi terminale gönder |

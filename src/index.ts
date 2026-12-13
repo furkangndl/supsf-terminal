@@ -42,6 +42,12 @@ interface Prompt {
   label: string;
   value: string;
   submit: (v: string) => void;
+  /** Called after every edit of `value` (live search). */
+  change?: (v: string) => void;
+  /** Sees each key first; returning true means it was handled and the prompt stays open. */
+  key?: (k: string) => boolean;
+  /** Called when the prompt is dismissed with Esc / Ctrl+C. */
+  cancel?: () => void;
 }
 
 const out = process.stdout;
@@ -684,6 +690,9 @@ function tabBar(mw: number): { line: string; ranges: TabRange[] } {
 }
 
 let lastTabRanges: TabRange[] = [];
+/** "Jump to bottom" button on the pane's last row while scrolled back: pane columns [from, to). */
+let bottomBtn: [number, number] | undefined;
+const BOTTOM_BTN = ' ↓ En alta ';
 
 function render(): void {
   const d = dims();
@@ -695,6 +704,7 @@ function render(): void {
   const tb = tabBar(d.mw);
   lastTabRanges = tb.ranges;
   const termRows = term?.render();
+  bottomBtn = undefined;
   const sb = term && scrollbar(d.bh, term.scrollMax + d.bh, term.scrollMax - term.scroll,
     sbDrag || sbHover || term.scroll > 0 ? 250 : 240);
   const codeRows = st?.codeOpen ? st.code.render(d.cw, d.bh + 1, focus === 'code') : undefined;
@@ -708,7 +718,12 @@ function render(): void {
       line += fit(tb.line, d.tw) + border(focus === 'code') + codeRows[0];
     } else {
       let main: string;
-      if (termRows) main = fit(termRows[y - 1] ?? '', d.tc) + (sb?.[y - 1] ?? ' ');
+      if (termRows && term!.scroll > 0 && y === d.bh && d.tc > width(BOTTOM_BTN) + 4) {
+        const bw = width(BOTTOM_BTN);
+        bottomBtn = [d.tc - bw, d.tc];
+        const style = hoverBottom ? `${bg(215)}${fg(16)}` : `${bg(173)}${fg(16)}`;
+        main = fit(termRows[y - 1] ?? '', d.tc - bw) + `${style}\x1b[1m${BOTTOM_BTN}${RESET}` + (sb?.[y - 1] ?? ' ');
+      } else if (termRows) main = fit(termRows[y - 1] ?? '', d.tc) + (sb?.[y - 1] ?? ' ');
       else if (y === Math.floor(d.bh / 2)) {
         const msg = cfg.workspaces.length
           ? `Terminal yok — ${PREFIX_NAME} c: shell, ${PREFIX_NAME} a: Claude`
@@ -745,7 +760,7 @@ function statusBar(cols: number): string {
   if (prompt) return fit(`${bg(24)}${fg(255)}${promptPrefix()}${prompt.value}${bg(24)}`, cols);
   const p = PREFIX_NAME;
   const hint = prefixPending
-    ? ' c:shell  a:claude  x:kapat  r:adlandır  n/p:sekme  e:kod  s:sidebar  b:gizle  w:workspace  0-9:sekme  ←→:odak  q:çık'
+    ? ' c:shell  a:claude  x:kapat  r:adlandır  f:ara  n/p:sekme  e:kod  s:sidebar  b:gizle  w:workspace  0-9:sekme  ←→:odak  q:çık'
     : focus === 'sidebar'
       ? ' ↑↓ seç  Enter aç  n adlandır  x session sil  u geri getir  d workspace sil  r yenile  Esc terminal'
       : focus === 'code'
@@ -800,10 +815,17 @@ const COPY_KEY = '\x1b[99;9u';
 /** Sent by the Terminalo window for Cmd+A (Super+a). */
 const SELECT_ALL_KEY = '\x1b[97;9u';
 
+/** Sent by the Terminalo window for Cmd+F (Super+f). */
+const FIND_KEY = '\x1b[102;9u';
+
 function handleInput(data: string): void {
   if (data.includes(SELECT_ALL_KEY)) {
     data = data.split(SELECT_ALL_KEY).join('');
     curTerm()?.selectAll();
+  }
+  if (data.includes(FIND_KEY)) {
+    data = data.split(FIND_KEY).join('');
+    openFind();
   }
   if (data.includes(COPY_KEY)) {
     data = data.split(COPY_KEY).join('');
@@ -854,11 +876,14 @@ function handleText(text: string): void {
 
 function promptKey(k: string): void {
   const p = prompt!;
+  const before = p.value;
+  if (p.key?.(k)) return;
   if (k === '\r') {
     prompt = undefined;
     p.submit(p.value);
   } else if (k === '\x1b' || k === '\x03') {
     prompt = undefined;
+    p.cancel?.();
   } else if (k === '\x7f' || k === '\b') {
     p.value = [...p.value].slice(0, -1).join('');
   } else if (k === '\x1b\x7f' || k === '\x17') {
@@ -869,6 +894,39 @@ function promptKey(k: string): void {
   } else if (!k.startsWith('\x1b') && k >= ' ') {
     p.value += k;
   }
+  if (prompt === p && p.value !== before) p.change?.(p.value);
+}
+
+const FIND_MIN = 3;
+
+/** Find bar (Cmd+F / prefix f): live search in the active terminal's scrollback and screen. */
+function openFind(): void {
+  const t = curTerm();
+  if (!t) return;
+  focus = 'term';
+  const label = () => {
+    const s = t.search;
+    if (!s) return [...p.value].length && [...p.value].length < FIND_MIN ? `Ara (en az ${FIND_MIN} harf)` : 'Ara';
+    return s.matches.length ? `Ara ${s.index + 1}/${s.matches.length}` : 'Ara (yok)';
+  };
+  const p: Prompt = {
+    label: 'Ara',
+    value: t.search?.query ?? '',
+    submit: () => {},
+    // Search from the third character on: one or two letters match almost everything.
+    change: (v) => { t.find([...v].length >= FIND_MIN ? v : ''); p.label = label(); },
+    // Enter / ↑: older match (upwards); Shift+Enter / ↓: newer. Esc closes and clears the highlight.
+    key: (k) => {
+      const dir = k === '\r' || k === '\x1b[A' ? -1 : k === '\x1b[13;2u' || k === '\x1b[B' ? 1 : 0;
+      if (!dir) return false;
+      t.findStep(dir);
+      p.label = label();
+      return true;
+    },
+    cancel: () => { t.search = undefined; },
+  };
+  prompt = p;
+  if (p.value) p.change!(p.value);
 }
 
 function confirm(label: string, yes: () => void): void {
@@ -900,6 +958,7 @@ function prefixCommand(k: string): void {
     case 'b': sidebarOpen = !sidebarOpen; if (!sidebarOpen && focus === 'sidebar') focus = 'term'; layout(); break;
     case 't': focus = 'term'; break;
     case 'w': askAddWorkspace(); break;
+    case 'f': openFind(); return;
     case 'r': case ',': askRenameTab(curTerm()); break;
     case 'q': confirm('Çıkılsın mı? Tüm terminaller kapanır', quit); break;
     case '\x1b[D': moveFocus(-1); break;
@@ -959,11 +1018,18 @@ function paneKey(k: string): void {
 }
 
 /** Track which sidebar item / tab is under the mouse; switch to a pointer cursor over clickable ones. */
+let hoverBottom = false;
+
 function updateHover(x: number, y: number): void {
   const d = dims();
   let side = -1;
   let tab = -1;
   let close = false;
+  const onBottom = !!bottomBtn && y === d.bh && x - d.mx >= bottomBtn[0] && x - d.mx < bottomBtn[1];
+  if (onBottom !== hoverBottom) {
+    hoverBottom = onBottom;
+    schedule();
+  }
   if (y < d.rows - 1 && sidebarOpen && x < d.sw) {
     const it = sideItems()[sideTop + y];
     if (it && selectable(it)) side = sideTop + y;
@@ -979,7 +1045,7 @@ function updateHover(x: number, y: number): void {
     hoverClose = close;
     schedule();
   }
-  const want = side >= 0 || tab >= 0;
+  const want = side >= 0 || tab >= 0 || onBottom;
   if (want !== pointer) {
     pointer = want;
     out.write(`\x1b]22;${want ? 'pointer' : 'default'}\x07`);
@@ -1042,6 +1108,13 @@ function handleMouse(b: number, x: number, y: number, press: boolean, raw: strin
 
   const t = curTerm();
   if (!t) return;
+  if (bottomBtn && y === d.bh && mx >= bottomBtn[0] && mx < bottomBtn[1] && !selecting && !sbDrag) {
+    if (press && !motion && !wheel) {
+      t.toBottom();
+      focus = 'term';
+    }
+    if (!wheel) return;
+  }
   const onBar = mx === d.tw - 1 && y > 0 && t.scrollMax > 0;
   if (onBar !== sbHover) sbHover = onBar;
   if (sbDrag || (onBar && press && !motion && !wheel)) {
@@ -1051,10 +1124,11 @@ function handleMouse(b: number, x: number, y: number, press: boolean, raw: strin
     t.scrollTo((1 - frac) * t.scrollMax, true);
     return;
   }
-  // Text selection: drag to select, release copies. Option+drag also works in programs that use the mouse.
+  // Text selection: drag to select, release copies. Option+drag also works in programs that use the mouse,
+  // and so does any drag while scrolled back (the program cannot see that part, so it gets no clicks).
   const alt = (b & 8) !== 0;
   const button = b & 3;
-  if (!wheel && (selecting || ((!t.wantsMouse || alt) && press && !motion && button === 0))) {
+  if (!wheel && (selecting || ((!t.wantsMouse || alt || t.scroll > 0) && press && !motion && button === 0))) {
     const pos = t.posAt(mx, y - 1);
     if (press && !motion) {
       focus = 'term';

@@ -62,6 +62,9 @@ export interface CellPos {
 }
 
 const SEL_BG = ';48;2;38;79;120';
+/** Search matches: every hit, and the current one. */
+const MATCH_BG = ';48;2;92;78;30';
+const MATCH_CUR_BG = ';48;2;200;140;40;38;2;20;20;20';
 
 /** The user's LANG if it is UTF-8, otherwise en_US.UTF-8. */
 function utf8Lang(): string {
@@ -92,6 +95,8 @@ export class TermPane {
   /** Where `scroll` is animating towards. */
   private target = 0;
   exited = false;
+  /** Find bar results: matches in buffer cells (end column inclusive) and the current one. */
+  search?: { query: string; matches: { row: number; start: number; end: number }[]; index: number };
 
   constructor(opts: TermOptions) {
     this.title = opts.title;
@@ -304,6 +309,54 @@ export class TermPane {
     return text;
   }
 
+  /** Find `query` (case-insensitive) in scrollback + screen. The current match is the last (newest) one. */
+  find(query: string): void {
+    if (!query) {
+      this.search = undefined;
+      return;
+    }
+    const buf = this.term.buffer.active;
+    const cell = buf.getNullCell();
+    const needle = query.toLocaleLowerCase('tr');
+    const matches: { row: number; start: number; end: number }[] = [];
+    for (let row = 0; row < buf.length; row++) {
+      const line = buf.getLine(row);
+      if (!line) continue;
+      // Text of the row with the cell each character starts in (wide characters span two cells).
+      let text = '';
+      const colOf: number[] = [];
+      for (let x = 0; x < this.term.cols; x++) {
+        if (!line.getCell(x, cell) || cell.getWidth() === 0) continue;
+        const ch = (cell.getChars() || ' ').toLocaleLowerCase('tr');
+        for (let i = 0; i < ch.length; i++) colOf.push(x);
+        text += ch;
+      }
+      colOf.push(this.term.cols);
+      for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + Math.max(1, needle.length))) {
+        matches.push({ row, start: colOf[i], end: colOf[i + needle.length] - 1 });
+      }
+    }
+    this.search = { query, matches, index: Math.max(0, matches.length - 1) };
+    this.revealMatch();
+  }
+
+  /** Step to the next (1) or previous (-1) match, wrapping around. */
+  findStep(dir: number): void {
+    const s = this.search;
+    if (!s?.matches.length) return;
+    s.index = (s.index + dir + s.matches.length) % s.matches.length;
+    this.revealMatch();
+  }
+
+  /** Scroll so the current match is on screen, centred when it was off screen. */
+  private revealMatch(): void {
+    const m = this.search?.matches[this.search.index];
+    if (!m) return;
+    const top = this.term.buffer.active.baseY - this.scroll;
+    if (m.row >= top && m.row < top + this.term.rows) return;
+    this.scrollTo(this.term.buffer.active.baseY - m.row + Math.floor(this.term.rows / 2), true);
+  }
+
   render(): string[] {
     const sel = this.selRange();
     const inSel = (row: number, col: number) => !!sel &&
@@ -313,6 +366,16 @@ export class TermPane {
     const top = buf.baseY - this.scroll;
     const cell = buf.getNullCell();
     const rows: string[] = [];
+    // Search highlight per visible row: column -> background.
+    const hits = new Map<number, Map<number, string>>();
+    if (this.search) {
+      this.search.matches.forEach((m, i) => {
+        if (m.row < top || m.row >= top + this.term.rows) return;
+        let row = hits.get(m.row);
+        if (!row) hits.set(m.row, (row = new Map()));
+        for (let x = m.start; x <= m.end; x++) row.set(x, i === this.search!.index ? MATCH_CUR_BG : MATCH_BG);
+      });
+    }
     for (let y = 0; y < this.term.rows; y++) {
       const line = buf.getLine(top + y);
       let out = '\x1b[0m';
@@ -327,7 +390,8 @@ export class TermPane {
         }
         const w = cell.getWidth();
         if (w === 0) continue;
-        let sgr = '0' + (links?.has(x) ? LINK_FG : colorParams('fg', cell)) + (inSel(top + y, x) ? SEL_BG : colorParams('bg', cell));
+        const hit = hits.get(top + y)?.get(x);
+        let sgr = '0' + (links?.has(x) ? LINK_FG : colorParams('fg', cell)) + (inSel(top + y, x) ? SEL_BG : hit ?? colorParams('bg', cell));
         if (cell.isBold()) sgr += ';1';
         if (cell.isDim()) sgr += ';2';
         if (cell.isItalic()) sgr += ';3';

@@ -62,6 +62,11 @@
           if (e.type === 'keydown') window.pty.input('\x15');
           return false;
         }
+        // Cmd+F: find bar inside supsf (Super+f in kitty encoding).
+        if (mod(e) && e.key.toLowerCase() === 'f') {
+          if (e.type === 'keydown') window.pty.input('\x1b[102;9u');
+          return false;
+        }
         // Cmd+C: the selection lives inside supsf, so ask it to copy (Super+c in kitty encoding).
         if (mod(e) && e.key.toLowerCase() === 'c') {
           if (e.type === 'keydown') window.pty.input('\x1b[99;9u');
