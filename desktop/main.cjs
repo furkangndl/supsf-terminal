@@ -52,10 +52,19 @@ function createWindow() {
   });
   win.loadFile(path.join(PAGE_DIR, 'index.html'));
   // Live reload: the pty (and everything running in it) survives, only the page is rebuilt.
+  // Only when the content changed: macOS also reports touches and metadata changes, and every reload blanks the screen.
+  const pageFile = path.join(PAGE_DIR, 'index.html');
+  let pageText = fs.readFileSync(pageFile, 'utf8');
   let reloadTimer;
-  fs.watch(path.join(PAGE_DIR, 'index.html'), () => {
+  fs.watch(pageFile, () => {
     clearTimeout(reloadTimer);
-    reloadTimer = setTimeout(() => win && !win.isDestroyed() && win.webContents.reload(), 200);
+    reloadTimer = setTimeout(() => {
+      let text;
+      try { text = fs.readFileSync(pageFile, 'utf8'); } catch { return; }
+      if (text === pageText) return;
+      pageText = text;
+      if (win && !win.isDestroyed()) win.webContents.reload();
+    }, 200);
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -72,7 +81,9 @@ ipcMain.on('pty:start', (_e, { cols, rows }) => {
     term.resize(cols, Math.max(1, rows - 1));
     term.resize(cols, rows);
   } else {
-    try { process.kill(term.pid, 'SIGWINCH'); } catch {}
+    // Signal the whole process group: supsf runs as a child of the `node bin/supsf.js` wrapper (term.pid),
+    // so a signal to term.pid alone never reaches it and only changed rows would be drawn on the blank page.
+    try { process.kill(-term.pid, 'SIGWINCH'); } catch { try { process.kill(term.pid, 'SIGWINCH'); } catch {} }
   }
 });
 ipcMain.on('pty:input', (_e, d) => term && term.write(d));
