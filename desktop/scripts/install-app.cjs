@@ -12,7 +12,7 @@ if (process.platform !== 'darwin' || !out) {
 const target = path.join(os.homedir(), 'Applications', 'Terminalo.app');
 fs.rmSync(target, { recursive: true, force: true });
 fs.mkdirSync(path.dirname(target), { recursive: true });
-fs.cpSync(path.join(dist, out, 'Terminalo.app'), target, { recursive: true });
+fs.cpSync(path.join(dist, out, 'Terminalo.app'), target, { recursive: true, verbatimSymlinks: true });
 const prebuilds = path.join(target, 'Contents', 'Resources', 'app', 'node_modules', 'node-pty', 'prebuilds');
 for (const d of fs.readdirSync(prebuilds).filter((n) => n.startsWith('darwin-'))) fs.chmodSync(path.join(prebuilds, d, 'spawn-helper'), 0o755);
 console.log('Installed', target);
