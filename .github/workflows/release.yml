@@ -1,0 +1,65 @@
+# Builds the single-file app on each platform and attaches it to a GitHub release.
+# Push a tag like v0.1.0 to publish; "Run workflow" builds without publishing (files under the run's Artifacts).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            file: supsf-windows-x64.exe
+            asset: supsf-windows-x64.exe
+          - os: macos-latest
+            file: supsf-macos-arm64
+            # Zipped: a browser download drops the exec bit, a zip keeps it.
+            asset: supsf-macos-arm64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:exe
+      - name: Self-test
+        shell: bash
+        env:
+          SUPSF_SELFTEST: '1'
+        run: ./dist/${{ matrix.file }}
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        working-directory: dist
+        run: zip -j ${{ matrix.asset }} ${{ matrix.file }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber

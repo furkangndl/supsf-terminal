@@ -8,9 +8,10 @@
     "start": "electron .",
     "prepackage": "node scripts/write-root.cjs",
     "package": "electron-packager . Terminalo --platform=darwin --out=dist --overwrite --icon=icon.icns --app-bundle-id=com.furkangundel.terminalo --no-asar --ignore=^/dist",
-    "package:win": "electron-packager . Terminalo --platform=win32 --out=dist --overwrite --icon=icon.ico --no-asar --ignore=^/dist",
+    "package:win": "node scripts/package-win.cjs x64",
     "install-app": "npm run package && node scripts/install-app.cjs",
-    "postinstall": "node scripts/fix-spawn-helper.cjs"
+    "postinstall": "node scripts/fix-spawn-helper.cjs",
+    "package:win-arm64": "node scripts/package-win.cjs arm64"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.2.8",

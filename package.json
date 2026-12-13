@@ -9,7 +9,8 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node scripts/fix-spawn-helper.cjs"
+    "postinstall": "node scripts/fix-spawn-helper.cjs",
+    "build:exe": "node scripts/build-sea.mjs"
   },
   "dependencies": {
     "@xterm/addon-unicode11": "0.9.0",
@@ -20,6 +21,8 @@
   },
   "devDependencies": {
     "@types/node": "22.19.1",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
     "typescript": "5.9.3"
   }
 }

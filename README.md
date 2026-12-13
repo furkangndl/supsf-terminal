@@ -2,6 +2,29 @@
 
 VS Code benzeri workspace + [Claude Code](https://claude.com/claude-code) session yöneticisi. Terminal içinde (`supsf` komutu) veya macOS masaüstü uygulaması (Electron) olarak çalışır.
 
+## İndir (kurulum gerektirmez)
+
+[Releases](https://github.com/furkangndl/supsf-terminal/releases/latest) sayfasından işletim sistemine uygun tek dosyayı indir. Node.js, npm veya repo gerekmez; yalnızca [Claude Code CLI](https://claude.com/claude-code) kurulu olmalı (`claude` komutu).
+
+| Sistem | Dosya | Nasıl açılır |
+|---|---|---|
+| Windows 10/11 (x64, ARM'da da çalışır) | `supsf-windows-x64.exe` | Çift tıkla. "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**. |
+| macOS (Apple Silicon: M1 ve sonrası) | `supsf-macos-arm64.zip` | Zip'i aç, `supsf-macos-arm64` dosyasına çift tıkla (Terminal'de açılır). İlk seferde "açılamadı" uyarısı çıkarsa **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**. |
+
+Uygulama imzasız olduğu için bu uyarılar yalnızca ilk açılışta çıkar. macOS'ta uyarıyı tek komutla da kaldırabilirsin: `xattr -d com.apple.quarantine ~/Downloads/supsf-macos-arm64`.
+
+İlk açılışta terminal bileşeni (node-pty) bir önbellek klasörüne açılır: Windows'ta `%LOCALAPPDATA%\supsf-terminal`, macOS'ta `~/Library/Caches/supsf-terminal`.
+
+### Yeni sürüm yayınlamak
+
+`v` ile başlayan bir etiket gönder; GitHub Actions iki platformda derleyip test eder ve dosyaları Releases sayfasına ekler:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Kendi bilgisayarında, o bilgisayarın platformu için: `npm run build:exe` (çıktı: `dist/supsf-<sistem>-<mimari>`).
+
 ## Gereksinimler
 
 - macOS veya Windows 10/11 (x64 / arm64)
@@ -35,13 +58,16 @@ npm install
 npm run install-app   # paketler ve ~/Applications/Terminalo.app olarak kopyalar
 ```
 
-Windows (PowerShell):
+Windows: uygulama macOS'ta da paketlenebilir (Windows'ta PowerShell ile aynı komutlar):
 
-```powershell
-cd supsf-terminal\desktop
+```sh
+cd supsf-terminal/desktop
 npm install
-npm run package:win   # dist\Terminalo-win32-x64\Terminalo.exe oluşur
+npm run package:win         # dist/Terminalo-win32-x64/Terminalo.exe ve dist/Terminalo-win32-x64.zip
+npm run package:win-arm64   # ARM Windows için
 ```
+
+Zip'i Windows'ta bir klasöre aç, `Terminalo.exe`'ye çift tıkla. Uygulama supsf'yi kendi içinde taşır ve Electron'un Node'u ile çalıştırır: Windows'ta repo, Node.js veya npm gerekmez, yalnızca Claude Code CLI (`claude` PATH'te) gerekir. İmzasız olduğu için ilk açılışta SmartScreen uyarısı çıkarsa "Ek bilgi → Yine de çalıştır".
 
 Geliştirme modunda çalıştırmak için: `cd desktop && npm start`.
 

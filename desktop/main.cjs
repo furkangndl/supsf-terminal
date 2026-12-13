@@ -10,26 +10,33 @@ const isMac = process.platform === 'darwin';
 // Repo root holding bin/supsf.js: SUPSF_ROOT, the checkout this app sits in, or the one recorded at package time (root.txt).
 const recorded = fs.existsSync(path.join(__dirname, 'root.txt')) ? fs.readFileSync(path.join(__dirname, 'root.txt'), 'utf8').trim() : '';
 const repo = [process.env.SUPSF_ROOT, path.resolve(__dirname, '..'), recorded]
-  .find((r) => r && fs.existsSync(path.join(r, 'bin', 'supsf.js'))) || path.resolve(__dirname, '..');
+  .find((r) => r && fs.existsSync(path.join(r, 'bin', 'supsf.js')));
+// No checkout (the Windows build): run the supsf bundled into the app on Electron's own Node.
+const bundle = path.join(__dirname, 'supsf.cjs');
 
 // Load the page from the repo when it is there, so edits to desktop/index.html show up without reinstalling.
-const PAGE_DIR = fs.existsSync(path.join(repo, 'desktop', 'index.html')) ? path.join(repo, 'desktop') : __dirname;
+const PAGE_DIR = repo && fs.existsSync(path.join(repo, 'desktop', 'index.html')) ? path.join(repo, 'desktop') : __dirname;
 
 let win;
 let term;
 
 function startPty(cols, rows) {
   // Login shell so nvm / PATH from the user's profile is available (PowerShell on Windows).
-  const [shellPath, shellArgs] = isWin
-    ? ['powershell.exe', ['-NoLogo', '-Command', 'node bin/supsf.js']]
-    : ['/bin/zsh', ['-lic', 'exec node bin/supsf.js']];
-  term = pty.spawn(shellPath, shellArgs, {
-    name: 'xterm-256color',
-    cols,
-    rows,
-    cwd: repo,
-    env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', HOME: os.homedir() },
-  });
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', HOME: os.homedir() };
+  let shellPath, shellArgs, cwd;
+  if (repo) {
+    [shellPath, shellArgs] = isWin
+      ? ['powershell.exe', ['-NoLogo', '-Command', 'node bin/supsf.js']]
+      : ['/bin/zsh', ['-lic', 'exec node bin/supsf.js']];
+    cwd = repo;
+  } else if (isWin) {
+    [shellPath, shellArgs, cwd] = [process.execPath, [bundle], os.homedir()];
+    env.ELECTRON_RUN_AS_NODE = '1';
+  } else {
+    // macOS: through a login shell so PATH from the profile (claude, nvm) is there.
+    [shellPath, shellArgs, cwd] = ['/bin/zsh', ['-lic', 'ELECTRON_RUN_AS_NODE=1 exec "$0" "$1"', process.execPath, bundle], os.homedir()];
+  }
+  term = pty.spawn(shellPath, shellArgs, { name: 'xterm-256color', cols, rows, cwd, env });
   term.onData((d) => win && !win.isDestroyed() && win.webContents.send('pty:data', d));
   term.onExit(() => app.quit());
 }
