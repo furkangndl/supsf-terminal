@@ -750,7 +750,7 @@ function statusBar(cols: number): string {
       ? ' ↑↓ seç  Enter aç  n adlandır  x session sil  u geri getir  d workspace sil  r yenile  Esc terminal'
       : focus === 'code'
         ? ' Tab ağaç/dosya  ↑↓ gez  Enter aç  ←→ kaydır  r yenile  Esc terminal'
-        : ` ${p} komut modu  ·  ${p} ${p}: ${p} gönder`;
+        : ` ${p} komut modu`;
   const left = prefixPending ? `${bg(173)}${fg(16)}\x1b[1m ${p} \x1b[22m` : `${bg(24)}${fg(255)}\x1b[1m ${focus.toUpperCase()} \x1b[22m`;
   const right = flash ? `${fg(222)}${flash} ` : `${fg(244)}${ws()?.path ?? ''} `;
   const mid = `${bg(235)}${fg(246)}${hint}`;
@@ -861,6 +861,9 @@ function promptKey(k: string): void {
     prompt = undefined;
   } else if (k === '\x7f' || k === '\b') {
     p.value = [...p.value].slice(0, -1).join('');
+  } else if (k === '\x1b\x7f' || k === '\x17') {
+    // Option+Backspace / Ctrl+W: delete the word before the cursor (and the spaces after it).
+    p.value = p.value.replace(/[^\s\/._-]*[\s\/._-]*$/u, '');
   } else if (k === '\x15') {
     p.value = '';
   } else if (!k.startsWith('\x1b') && k >= ' ') {
