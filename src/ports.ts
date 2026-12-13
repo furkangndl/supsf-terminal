@@ -41,6 +41,22 @@ export function portHost(p: { addr: string }): string {
   return p.addr === '*' || p.addr === '[::]' || p.addr === '0.0.0.0' ? 'localhost' : p.addr === '[::1]' ? 'localhost' : p.addr;
 }
 
+/**
+ * Listeners that are not the project's own servers: Claude Code sessions (their process name is the
+ * version, e.g. `2.1.339`) and tools whose script lives outside the workspace and outside any
+ * bin / node_modules folder (claude-mem worker, ~/.local helpers).
+ */
+function isNoise(cmd: string, args: string, base: string): boolean {
+  if (/^\d+\.\d+\.\d+$/.test(cmd)) return true;
+  const tokens = args.split(/\s+/).filter(Boolean);
+  if (tokens[0] && path.basename(tokens[0]) === 'claude') return true;
+  const scripts = tokens.slice(1).filter((t) => path.isAbsolute(t));
+  if (!scripts.length) return false;
+  const insideRoot = (t: string) => t === base || t.startsWith(base + path.sep);
+  const toolDir = (t: string) => /\/(bin|node_modules)\//.test(t);
+  return scripts.every((t) => !insideRoot(t) && !toolDir(t));
+}
+
 /** TCP listeners whose process working directory is inside `root` (unix only; Windows has no cwd lookup). */
 export async function listPorts(root: string): Promise<ListenPort[]> {
   if (isWin) return [];
@@ -83,6 +99,7 @@ export async function listPorts(root: string): Promise<ListenPort[]> {
     f.args = argsOf.get(f.pid) ?? '';
     // Nuxt's internal worker (random port behind the real dev server) is not a URL to open.
     if (/nuxi(\.mjs)? _dev\b/.test(f.args)) continue;
+    if (isNoise(f.cmd, f.args, base)) continue;
     const old = byPort.get(f.port);
     if (!old || (old.addr.startsWith('[') && !f.addr.startsWith('['))) byPort.set(f.port, f);
   }
@@ -109,7 +126,8 @@ function readClosed(): Record<string, ClosedServer[]> {
 }
 
 export function loadClosed(root: string): ClosedServer[] {
-  return readClosed()[root] ?? [];
+  const base = path.resolve(root);
+  return (readClosed()[root] ?? []).filter((c) => !isNoise(c.cmd, c.args, base));
 }
 
 export function saveClosed(root: string, list: ClosedServer[]): void {
